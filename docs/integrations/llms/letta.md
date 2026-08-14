@@ -1,67 +1,39 @@
 ---
 title: "Pydantic Logfire Integrations: Letta"
-description: "Send Letta (formerly MemGPT) server telemetry to Pydantic Logfire via an OpenTelemetry Collector."
+description: "Send Letta (formerly MemGPT) server telemetry straight to Pydantic Logfire over OTLP/gRPC, with no collector in between."
 integration: otel
 ---
 # Letta
 
 [Letta](https://docs.letta.com/) (formerly **MemGPT**) is a framework and server for building stateful agents
-with long-term memory. The Letta **server** has native OTLP export built in, but it exposes a single endpoint
-env var with no way to set auth headers, so it cannot send the write token **Logfire** needs to identify your
-project. The robust path is to run a small [OpenTelemetry Collector](../../how-to-guides/otel-collector/otel-collector-overview.md)
-that receives Letta's traces and forwards them to **Logfire** with your write token attached.
+with long-term memory. The Letta **server** has native OTLP export built in and speaks **OTLP/gRPC**, which
+**Logfire** accepts, so the server can send traces straight to your project with no collector in between.
+
+Letta exposes only an endpoint setting of its own, but the OpenTelemetry exporter underneath it still reads the
+standard `OTEL_EXPORTER_OTLP_HEADERS` environment variable, which is how your write token gets attached.
 
 ```mermaid
 flowchart LR
-    L[Letta server] -->|"OTLP/gRPC :4317, no auth header"| C[OTel Collector]
-    C -->|"OTLP + Authorization: write token"| LF[Logfire]
+    L[Letta server] -->|"OTLP/gRPC + Authorization: write token"| LF[Logfire]
 ```
 
 ## Installation
 
 ```bash
-# Letta server + Python client
 pip install letta letta-client
-# The collector runs as a container:
-# docker pull otel/opentelemetry-collector-contrib
-```
-
-## Collector configuration
-
-Create `otel-collector-config.yaml`:
-
-```yaml
-receivers:
-  otlp:
-    protocols:
-      grpc:
-        endpoint: 0.0.0.0:4317 # Letta exports here
-
-exporters:
-  otlphttp/logfire:
-    endpoint: 'https://logfire-us.pydantic.dev' # use logfire-eu.pydantic.dev for the EU region
-    headers:
-      Authorization: '${LOGFIRE_WRITE_TOKEN}'
-
-service:
-  pipelines:
-    traces:
-      receivers: [otlp]
-      exporters: [otlphttp/logfire]
 ```
 
 ## Running it
 
-```bash
-# 1. Start the collector (forwards to Logfire)
-export LOGFIRE_WRITE_TOKEN="your-logfire-write-token"
-docker run -p 127.0.0.1:4317:4317 \
-  -v "$PWD/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml" \
-  -e LOGFIRE_WRITE_TOKEN \
-  otel/opentelemetry-collector-contrib
+Create a [write token](../../how-to-guides/create-write-tokens.md) from **Project → Settings → Write tokens**,
+then start the Letta server with both variables set:
 
-# 2. Start the Letta server pointed at the collector
-export LETTA_OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4317"
+```bash
+# Where to send traces: your region's base URL, no path (gRPC addresses a method, not a path)
+export LETTA_OTEL_EXPORTER_OTLP_ENDPOINT="https://logfire-us.pydantic.dev"
+# How Logfire knows which project they belong to, read by the OTel exporter underneath Letta
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=your-logfire-write-token"
+
 letta server
 ```
 
@@ -89,17 +61,65 @@ for message in response.messages:
     print(message)
 ```
 
-Each request to the Letta server now produces traces (including the underlying LLM provider requests) that flow
-through the collector into **Logfire**.
+## Verify
+
+Each request to the Letta server now produces traces, including the underlying LLM provider requests. Open the
+[Live view](../../guides/web-ui/live.md) for your project: you should see a trace per request within a few
+seconds, with the model call nested inside it.
+
+If nothing arrives, the server logs the export failure. `Missing or invalid authorization header` means
+`OTEL_EXPORTER_OTLP_HEADERS` did not reach the server process, and `Unknown token` means it did but the token
+is wrong for this region.
 
 !!! warning "Important details"
-    - **Telemetry is server-side.** Tracing is emitted by the `letta server` process, not by `letta-client`.
-      Set `LETTA_OTEL_EXPORTER_OTLP_ENDPOINT` where the server runs.
-    - **gRPC only, and no auth header.** `LETTA_OTEL_EXPORTER_OTLP_ENDPOINT` must point at a gRPC OTLP
-      receiver (port `4317`), not an HTTP `/v1/traces` URL. **Logfire** does accept OTLP/gRPC, but Letta
-      cannot attach your write token to what it sends, so it still cannot point directly at **Logfire**.
-      That is what the collector is for: it adds the `Authorization` header.
-    - **Region.** Match `logfire-us.pydantic.dev` or `logfire-eu.pydantic.dev` to your project's region.
+    - **Telemetry is server-side.** Tracing is emitted by the `letta server` process, not by `letta-client`,
+      so both environment variables go where the server runs. In Docker or Kubernetes that means the Letta
+      container, not your shell.
+    - **gRPC, so no path.** `LETTA_OTEL_EXPORTER_OTLP_ENDPOINT` takes the bare base URL. A `/v1/traces` URL
+      is an HTTP path and does not work over gRPC.
+    - **The token rides on a standard variable.** Letta has no setting of its own for headers. It passes only
+      the endpoint to the OpenTelemetry exporter, and the exporter reads `OTEL_EXPORTER_OTLP_HEADERS` itself.
+      A tool that clears unrecognized environment variables will strip it.
+    - **Region.** Match `logfire-us.pydantic.dev` or `logfire-eu.pydantic.dev` to your project's region, and
+      use a write token from that same region.
+
+## When you still want a collector
+
+Sending direct needs nothing extra to run. Put an
+[OpenTelemetry Collector](../../how-to-guides/otel-collector/otel-collector-overview.md) in between when you
+want what a collector adds: batching or retry across several Letta servers, redacting attributes before they
+leave your network, or fanning the same traces out to more than one backend.
+
+Point Letta at the collector (`LETTA_OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4317"`, and no
+`OTEL_EXPORTER_OTLP_HEADERS`, since the collector attaches the token instead):
+
+```yaml
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317 # Letta exports here
+
+exporters:
+  otlphttp/logfire:
+    endpoint: 'https://logfire-us.pydantic.dev' # use logfire-eu.pydantic.dev for the EU region
+    headers:
+      Authorization: '${LOGFIRE_WRITE_TOKEN}'
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [otlphttp/logfire]
+```
+
+```bash
+export LOGFIRE_WRITE_TOKEN="your-logfire-write-token"
+docker run -p 127.0.0.1:4317:4317 \
+  -v "$PWD/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml" \
+  -e LOGFIRE_WRITE_TOKEN \
+  otel/opentelemetry-collector-contrib
+```
 
 ## Managed prompts
 
