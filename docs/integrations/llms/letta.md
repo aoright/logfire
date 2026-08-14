@@ -68,8 +68,8 @@ under the service name `letta-server`, so the [Services](../../guides/web-ui/ser
 quick way to confirm data is landing. Letta sends metrics to the same endpoint as well, so those appear
 alongside the traces.
 
-Letta instruments its own server work, so exercising the server through the client below produces spans for
-the work each request does, including the underlying LLM provider calls.
+Letta instruments its own server work, so exercising the server through the client shown above produces spans
+for the work each request does, including the underlying LLM provider calls.
 
 If nothing arrives, the server logs the export failure. `Missing or invalid authorization header` means
 `OTEL_EXPORTER_OTLP_HEADERS` did not reach the server process, and `Unknown token` means it did but the token
