@@ -104,7 +104,8 @@ You'll see the graph run, its model calls, and the `lookup_incident` tool call a
       spans are lost.
     - **Match the exporter to the endpoint.** This setup uses the HTTP/protobuf exporter
       (`@opentelemetry/exporter-trace-otlp-proto`) with the `/v1/traces` URL. Logfire also accepts gRPC
-      (`@opentelemetry/exporter-trace-otlp-grpc`), which needs the bare base URL instead.
+      (`@opentelemetry/exporter-trace-otlp-grpc`), which needs the bare base URL instead. See
+      [Choose a protocol](../../how-to-guides/alternative-clients.md#choose-a-protocol).
 
 ## Managed prompts
 

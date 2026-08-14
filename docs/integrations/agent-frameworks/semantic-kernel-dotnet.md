@@ -120,7 +120,7 @@ the specialized **Agents** view; the [support matrix](support-matrix.md) shows w
     - **Default OTLP protocol is gRPC.** **Logfire** accepts gRPC and HTTP, but the endpoint has to match:
       gRPC takes the bare base URL, while this setup uses `OtlpExportProtocol.HttpProtobuf`. With per-signal
       `AddOtlpExporter` on HTTP, supply the **full** path (`/v1/traces`, `/v1/metrics`) yourself: it isn't
-      appended automatically.
+      appended automatically. See [Choose a protocol](../../how-to-guides/alternative-clients.md#choose-a-protocol).
     - **No diagnostics, no spans.** Without `EnableOTelDiagnostics` (metadata) or
       `EnableOTelDiagnosticsSensitive` (also prompts/completions), SK's AI connectors emit nothing. Set the
       switch (or env var `SEMANTICKERNEL_EXPERIMENTAL_GENAI_ENABLE_OTEL_DIAGNOSTICS[_SENSITIVE]=true`) before

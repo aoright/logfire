@@ -97,7 +97,8 @@ Protocol metrics exporter. Microsoft Agent Framework runs also appear in the spe
 !!! warning "Common pitfalls"
     - **Default OTLP protocol is gRPC.** Logfire accepts gRPC and HTTP, but the endpoint has to match: gRPC
       takes the bare base URL. This setup uses `OtlpExportProtocol.HttpProtobuf`, which needs the full
-      `/v1/traces` path with per-signal `AddOtlpExporter` (it isn't appended automatically).
+      `/v1/traces` path with per-signal `AddOtlpExporter` (it isn't appended automatically). See
+      [Choose a protocol](../../how-to-guides/alternative-clients.md#choose-a-protocol).
     - **`sourceName` must match `AddSource`.** If you omit `sourceName`, register the defaults instead:
       `AddSource("Experimental.Microsoft.Agents.AI")` (agent) and
       `AddSource("Experimental.Microsoft.Extensions.AI")` (chat client).

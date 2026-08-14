@@ -115,7 +115,8 @@ view populates. Use `https://logfire-eu.pydantic.dev/v1/traces` for the EU regio
 !!! warning "Common pitfalls"
     - **Set the global provider before `genkit.Init`**, or early spans are dropped.
     - **Match the exporter to the endpoint.** This setup uses `otlptracehttp` with the `/v1/traces` path.
-      Logfire also accepts gRPC (`otlptracegrpc`), which takes the bare base URL and no path.
+      Logfire also accepts gRPC (`otlptracegrpc`), which takes the bare base URL and no path. See
+      [Choose a protocol](../../how-to-guides/alternative-clients.md#choose-a-protocol).
     - **Flush on exit.** The `defer tp.Shutdown(ctx)` flushes the batch exporter; without it a short program may
       exit before spans are sent.
 

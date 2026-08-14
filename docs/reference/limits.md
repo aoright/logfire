@@ -12,7 +12,7 @@ Logfire receives data over the OpenTelemetry Protocol (OTLP, the standard wire f
 - **Rejected**: the data is not stored. This happens to requests that are too large, and to individual records whose timestamps fall outside the accepted window.
 - **Truncated**: the record is stored, but an oversized value is shortened. Attributes and long text fields are always truncated, never rejected.
 
-Every limit below applies the same way whether you send over HTTP or gRPC, deliberately: what you may send does not depend on which protocol you picked. Only the error codes differ, and both are given. The limits are also the same in the [US and EU regions](data-regions.md), and are not configurable per project.
+Every limit on what a record or a request may *contain* applies the same way whether you send over HTTP or gRPC, deliberately: what you may send does not depend on which protocol you picked. What differs is the error code you get back, and both are given below. gRPC additionally has two limits on the connection itself, covered in [gRPC connection limits](#grpc-connection-limits); neither one drops data. The limits are the same in the [US and EU regions](data-regions.md), and are not configurable per project.
 
 ## At a glance
 
@@ -34,7 +34,10 @@ A single OTLP request can carry at most 100 MB (104,857,600 bytes), on either pr
 - **HTTP**, to `/v1/traces`, `/v1/logs`, or `/v1/metrics`. The limit is applied twice, once to the bytes on the wire and once after decompression. A request over it is answered `413 Payload Too Large`.
 - **gRPC**, to the three OTLP export methods on the same hostname and port 443. The limit is applied to the decoded message, so it counts the same bytes the HTTP path's second check does. A message over it is answered `OUT_OF_RANGE` with `Error, decoded message length too large: found N bytes, the limit is: 104857600 bytes`.
 
-Either way, compressing a batch does not let you send a larger one, and none of an oversized request is stored. OTLP clients treat both of these as permanent and drop the batch instead of retrying, so this is lost data, not delayed data.
+Either way, compressing a batch does not let you send a larger one, and none of an oversized request is stored. What your exporter does next differs by protocol, and neither outcome recovers the data:
+
+- On **HTTP**, the OTLP specification classifies `413` as not retryable, so a spec-compliant client drops the batch immediately.
+- On **gRPC**, the specification classifies `OUT_OF_RANGE` as retryable, so a spec-compliant client retries with backoff. The retries send the same oversized message and fail identically, so the batch is lost once the retry budget runs out. If your exporter logs a burst of repeated `OUT_OF_RANGE` failures, that is this limit, not a transient problem worth waiting out.
 
 Normal SDK setups stay far below 100 MB, because OpenTelemetry batch exporters flush on a size and time schedule. You reach it by putting very large values on many records at once: whole request and response bodies, base64 file contents, or large model prompts on every span in a batch. If you hit it, lower your exporter's batch size (`OTEL_BSP_MAX_EXPORT_BATCH_SIZE` for OpenTelemetry SDKs) or stop attaching the large value.
 
