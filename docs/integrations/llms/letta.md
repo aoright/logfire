@@ -65,7 +65,9 @@ for message in response.messages:
 
 Each request to the Letta server now produces traces, including the underlying LLM provider requests. Open the
 [Live view](../../guides/web-ui/live.md) for your project: you should see a trace per request within a few
-seconds, with the model call nested inside it.
+seconds, with the model call nested inside it. Spans arrive under the service name `letta-server`, so the
+[Services](../../guides/web-ui/services.md) view is another way to confirm data is landing. Letta sends
+metrics to the same endpoint as well, so they appear alongside the traces.
 
 If nothing arrives, the server logs the export failure. `Missing or invalid authorization header` means
 `OTEL_EXPORTER_OTLP_HEADERS` did not reach the server process, and `Unknown token` means it did but the token
