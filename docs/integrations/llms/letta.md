@@ -80,6 +80,9 @@ is wrong for this region.
     - **The token rides on a standard variable.** Letta has no setting of its own for headers. It passes only
       the endpoint to the OpenTelemetry exporter, and the exporter reads `OTEL_EXPORTER_OTLP_HEADERS` itself.
       A tool that clears unrecognized environment variables will strip it.
+    - **Setting the endpoint is what turns tracing on**, so there is no separate enable flag. There is a kill
+      switch though: if `LETTA_DISABLE_TRACING` is set, the server skips tracing setup entirely and exports
+      nothing, whatever else you configure.
     - **Region.** Match `logfire-us.pydantic.dev` or `logfire-eu.pydantic.dev` to your project's region, and
       use a write token from that same region.
 
