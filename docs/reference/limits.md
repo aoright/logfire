@@ -7,18 +7,19 @@ description: "The limits Logfire applies to data you send: 100 MB per request, t
 
 Find out why a batch was refused, why a value came back shortened, and what to change so the next one lands intact.
 
-Logfire receives data over the OpenTelemetry Protocol (OTLP, the standard wire format Logfire uses to receive telemetry). One request carries many records, where a record is a single span (one unit of work, with a name, a start, and a duration), a log (a timestamped record of one event), or a metric data point (one reading of a number tracked over time). Every request is checked against a few fixed limits before anything is stored, and there are two possible outcomes:
+Logfire receives data over the OpenTelemetry Protocol (OTLP, the standard wire format Logfire uses to receive telemetry), on HTTP and on gRPC. One request carries many records, where a record is a single span (one unit of work, with a name, a start, and a duration), a log (a timestamped record of one event), or a metric data point (one reading of a number tracked over time). Every request is checked against a few fixed limits before anything is stored, and there are two possible outcomes:
 
 - **Rejected**: the data is not stored. This happens to requests that are too large, and to individual records whose timestamps fall outside the accepted window.
 - **Truncated**: the record is stored, but an oversized value is shortened. Attributes and long text fields are always truncated, never rejected.
 
-These limits are the same in the [US and EU regions](data-regions.md) and are not configurable per project.
+Every limit below applies the same way whether you send over HTTP or gRPC, deliberately: what you may send does not depend on which protocol you picked. Only the error codes differ, and both are given. The limits are also the same in the [US and EU regions](data-regions.md), and are not configurable per project.
 
 ## At a glance
 
 | What | Limit | What happens past it |
 | --- | --- | --- |
-| Request body | 100 MB | Request rejected, `413 Payload Too Large`, nothing stored |
+| Request body | 100 MB | Request rejected, nothing stored: `413 Payload Too Large` on HTTP, `OUT_OF_RANGE` on gRPC |
+| Concurrent gRPC streams per connection | 8 | Extra streams wait for a free slot, nothing is refused |
 | Timestamp in the past | 24 hours | Record dropped, the rest of the request is stored |
 | Timestamp in the future | 1 hour | Record dropped, the rest of the request is stored |
 | Attributes per record | 10 MB | Attributes truncated, record stored |
@@ -28,11 +29,21 @@ These limits are the same in the [US and EU regions](data-regions.md) and are no
 
 ## Request size
 
-A single request to `/v1/traces`, `/v1/logs`, or `/v1/metrics` can carry at most 100 MB (104,857,600 bytes). The limit is applied twice, once to the bytes on the wire and once after decompression, so compressing a batch does not let you send a larger one.
+A single OTLP request can carry at most 100 MB (104,857,600 bytes), on either protocol:
 
-A request over the limit is answered `413 Payload Too Large` and none of it is stored. OTLP clients treat `413` as permanent and drop the batch instead of retrying, so this is lost data, not delayed data.
+- **HTTP**, to `/v1/traces`, `/v1/logs`, or `/v1/metrics`. The limit is applied twice, once to the bytes on the wire and once after decompression. A request over it is answered `413 Payload Too Large`.
+- **gRPC**, to the three OTLP export methods on the same hostname and port 443. The limit is applied to the decoded message, so it counts the same bytes the HTTP path's second check does. A message over it is answered `OUT_OF_RANGE` with `Error, decoded message length too large: found N bytes, the limit is: 104857600 bytes`.
+
+Either way, compressing a batch does not let you send a larger one, and none of an oversized request is stored. OTLP clients treat both of these as permanent and drop the batch instead of retrying, so this is lost data, not delayed data.
 
 Normal SDK setups stay far below 100 MB, because OpenTelemetry batch exporters flush on a size and time schedule. You reach it by putting very large values on many records at once: whole request and response bodies, base64 file contents, or large model prompts on every span in a batch. If you hit it, lower your exporter's batch size (`OTEL_BSP_MAX_EXPORT_BATCH_SIZE` for OpenTelemetry SDKs) or stop attaching the large value.
+
+### gRPC connection limits
+
+Two more limits apply to gRPC only, and neither one drops data:
+
+- **8 concurrent streams per connection.** Opening more is not an error: HTTP/2 queues the extra streams on the client until a slot frees, so a burst is throttled rather than refused. An SDK exporter keeps one export in flight and a Collector fans out a handful, so this is well above what a real client uses.
+- **A one-minute ceiling per request.** Logfire takes the shorter of this and your client's own `grpc-timeout` deadline, so it only binds a client that sent no deadline (OpenTelemetry SDK exporters default to 10 seconds). It expires as `CANCELLED`, which OTLP treats as retryable.
 
 ## Timestamps
 
@@ -48,7 +59,7 @@ Which timestamps are checked depends on the signal:
 
 ### What happens to data outside the window
 
-Rejection is per record, not per request. Logfire drops the records that fall outside the window, stores everything else, and answers `200` with an OTLP partial success that says how many records it dropped and why:
+Rejection is per record, not per request. Logfire drops the records that fall outside the window, stores everything else, and answers successfully with an OTLP partial success that says how many records it dropped and why:
 
 ```text
 service_name=my-api -> scope_name=my.tracer -> span_name=GET /orders -> start_timestamp: dropped 37 spans whose timestamps fall outside the accepted range: got 2026-08-11 09:12:44.512 UTC but the oldest timestamp accepted is 2026-08-12 09:14:01.004 UTC. This usually means the clock on the sending host is wrong, or the data was buffered and exported long after it was recorded.
@@ -56,7 +67,7 @@ service_name=my-api -> scope_name=my.tracer -> span_name=GET /orders -> start_ti
 
 Most exporters do not surface a partial success anywhere you will see it, so Logfire also writes one record into your project carrying the same explanation. Look for a span named `logfire ingest error` at error level under the service name `logfire-ingest`. Its message is the text above, and a `location` attribute repeats where in your payload the first rejected record sat.
 
-If **every** record in the request falls outside the window there is nothing left to store, and the request is answered `422 Unprocessable Entity` with the same explanation as a JSON body.
+If **every** record in the request falls outside the window there is nothing left to store, and the request fails with the same explanation: `422 Unprocessable Entity` and a JSON body on HTTP, `INVALID_ARGUMENT` on gRPC.
 
 ### Why timestamps end up outside the window
 
@@ -139,7 +150,7 @@ Record the raw observations as a histogram and compute percentiles at query time
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| The exporter logs `413` and a batch never arrives | The request was over 100 MB | Lower the export batch size, or stop attaching very large values to every record |
+| The exporter logs `413`, or gRPC `OUT_OF_RANGE`, and a batch never arrives | The request was over 100 MB | Lower the export batch size, or stop attaching very large values to every record |
 | Nothing from one host arrives, and `logfire ingest error` records mention timestamps | That host's clock has drifted past the window | Run a time sync daemon on the host |
 | A backfill or replay produces no data | The records are older than 24 hours | Backfilling historical data is not supported |
 | An attribute shows `...` in the middle | The record was over the 10 MB attribute budget | Check the **Truncation** panel on the record to see everything that was cut |
