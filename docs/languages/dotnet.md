@@ -41,8 +41,8 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 
 The endpoint above is for the US [data region](../reference/data-regions.md). If your project is in the EU region, use `https://logfire-eu.pydantic.dev` instead.
 
-!!! warning "Set the protocol to `http/protobuf`"
-    The .NET OTLP exporter defaults to gRPC, but Logfire receives data over OTLP on HTTP. You must set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` (or set it in code, shown below), otherwise nothing is sent and you get a connection error.
+!!! note "This page uses `http/protobuf`"
+    The .NET OTLP exporter defaults to gRPC. Logfire receives both, so you can keep the default and send the bare base URL with no `/v1/traces` path. This page sets `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` (or the equivalent in code, shown below) because the HTTP exporter appends the signal path for you, which is one less thing to get wrong. See [Choose a protocol](../how-to-guides/alternative-clients.md#choose-a-protocol).
 
 **3. Add the code**
 
@@ -102,7 +102,7 @@ If you would rather not set environment variables, pass the options to `AddOtlpE
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Connection refused, or nothing arrives | The exporter is still using its default gRPC protocol against Logfire's HTTP endpoint | Set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, or `Protocol = OtlpExportProtocol.HttpProtobuf` in code |
+| Connection refused, or nothing arrives | The endpoint does not match the protocol: the default gRPC exporter pointed at a URL ending in `/v1/traces` | Drop the path and give gRPC the bare base URL, or set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` / `Protocol = OtlpExportProtocol.HttpProtobuf` in code |
 | Nothing exported even though config looks right | The tracer provider only records sources you register | Make sure `.AddSource("...")` matches the name you passed to `new ActivitySource("...")` |
 | A 404 when configuring the endpoint in code | With `http/protobuf`, the code `Endpoint` property is used as-is and does not append the signal path | Include `/v1/traces` in the URL, or use the `OTEL_EXPORTER_OTLP_ENDPOINT` environment variable (which appends it for you) |
 | Can't tell what the SDK is doing | No local visibility into what is being recorded | Add the `OpenTelemetry.Exporter.Console` package, then `.AddConsoleExporter()` to the builder, to print each span to your terminal as it is created |

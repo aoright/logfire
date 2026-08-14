@@ -6,15 +6,15 @@ integration: otel
 # Letta
 
 [Letta](https://docs.letta.com/) (formerly **MemGPT**) is a framework and server for building stateful agents
-with long-term memory. The Letta **server** has native OTLP export built in, but it speaks **OTLP/gRPC only**
-and exposes a single endpoint env var with no way to set auth headers. **Logfire**'s direct ingest is
-OTLP/HTTP, so the robust path is to run a small [OpenTelemetry Collector](../../how-to-guides/otel-collector/otel-collector-overview.md)
-that receives Letta's gRPC traces and forwards them to **Logfire** over HTTP with your write token.
+with long-term memory. The Letta **server** has native OTLP export built in, but it exposes a single endpoint
+env var with no way to set auth headers, so it cannot send the write token **Logfire** needs to identify your
+project. The robust path is to run a small [OpenTelemetry Collector](../../how-to-guides/otel-collector/otel-collector-overview.md)
+that receives Letta's traces and forwards them to **Logfire** with your write token attached.
 
 ```mermaid
 flowchart LR
-    L[Letta server] -- OTLP/gRPC :4317 --> C[OTel Collector]
-    C -- OTLP/HTTP + Authorization --> LF[Logfire]
+    L[Letta server] -->|"OTLP/gRPC :4317, no auth header"| C[OTel Collector]
+    C -->|"OTLP + Authorization: write token"| LF[Logfire]
 ```
 
 ## Installation
@@ -95,8 +95,10 @@ through the collector into **Logfire**.
 !!! warning "Important details"
     - **Telemetry is server-side.** Tracing is emitted by the `letta server` process, not by `letta-client`.
       Set `LETTA_OTEL_EXPORTER_OTLP_ENDPOINT` where the server runs.
-    - **gRPC only.** `LETTA_OTEL_EXPORTER_OTLP_ENDPOINT` must point at a gRPC OTLP receiver (port `4317`), not
-      an HTTP `/v1/traces` URL. You can't point it directly at **Logfire** — hence the collector.
+    - **gRPC only, and no auth header.** `LETTA_OTEL_EXPORTER_OTLP_ENDPOINT` must point at a gRPC OTLP
+      receiver (port `4317`), not an HTTP `/v1/traces` URL. **Logfire** does accept OTLP/gRPC, but Letta
+      cannot attach your write token to what it sends, so it still cannot point directly at **Logfire**.
+      That is what the collector is for: it adds the `Authorization` header.
     - **Region.** Match `logfire-us.pydantic.dev` or `logfire-eu.pydantic.dev` to your project's region.
 
 ## Managed prompts
